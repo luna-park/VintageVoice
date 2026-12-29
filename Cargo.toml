@@ -1,0 +1,19 @@
+[package]
+name = "retrovox"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+hound = "3.5"
+eframe = { version = "=0.36.2", default-features = false, features = ["default_fonts", "glow"], optional = true }
+rodio = { version = "0.21.1", default-features = false, features = ["playback"], optional = true }
+rfd = { version = "0.17", optional = true }
+tempfile = { version = "3", optional = true }
+
+[features]
+gui = ["dep:eframe", "dep:rodio", "dep:rfd", "dep:tempfile"]
+
+[[bin]]
+name = "retrovox-gui"
+path = "src/gui.rs"
+required-features = ["gui"]
