@@ -1,28 +1,24 @@
 #![windows_subsystem = "windows"]
 use eframe::egui::{self, Color32 as Color, RichText, vec2};
-use retrovox::{RATE, Voice};
 use rodio::{OutputStream, OutputStreamBuilder, Sink, buffer::SamplesBuffer};
 use std::{
     path::Path,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+use vintagevoice::{RATE, Voice};
 
 const INK: Color = Color::from_rgb(17, 21, 24);
 const PAD: Color = Color::from_rgb(32, 39, 44);
 const TEAL: Color = Color::from_rgb(96, 229, 199);
 const GOLD: Color = Color::from_rgb(255, 176, 91);
 const MUTED: Color = Color::from_rgb(163, 180, 189);
-const PRESETS: [(&str, f32, f32, f32); 4] = [
-    ("140 Гц", 140., 1., 1.),
-    ("105 Гц", 105., 1., 1.),
-    ("90 Гц", 90., 0.91, 0.88),
-    ("75 Гц", 75., 0.84, 0.80),
-];
+mod presets;
+use presets::Presets;
 
 fn export(path: &Path, pcm: &[i16]) -> Result<(), Box<dyn std::error::Error>> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
-    retrovox::write_wav(tmp.as_file_mut(), pcm)?;
+    vintagevoice::write_wav(tmp.as_file_mut(), pcm)?;
     tmp.as_file().sync_all()?;
     // The native save dialog has confirmed the chosen path.
     tmp.persist(path)?;
@@ -50,6 +46,7 @@ impl Playback {
 }
 
 struct Studio {
+    presets: Presets,
     text: String,
     voice: Voice,
     pcm: Vec<i16>,
@@ -65,6 +62,7 @@ struct Studio {
 impl Default for Studio {
     fn default() -> Self {
         Self {
+            presets: Presets::default(),
             text: "Привет! Это мой голос. Ты меня слышишь?".into(),
             voice: Voice::default(),
             pcm: vec![],
@@ -80,6 +78,14 @@ impl Default for Studio {
     }
 }
 impl Studio {
+    fn portable(dir: &Path) -> Self {
+        let mut studio = Self {
+            presets: Presets::open(dir),
+            ..Self::default()
+        };
+        studio.presets.restore(&mut studio.voice);
+        studio
+    }
     fn invalidate(&mut self) {
         self.player = None;
         self.pcm.clear();
@@ -150,7 +156,7 @@ impl Studio {
         if let Some(path) = rfd::FileDialog::new()
             .set_title("Сохранить запись")
             .add_filter("WAV", &["wav"])
-            .set_file_name(format!("RetroVox-{}.wav", self.voice.pitch))
+            .set_file_name(format!("VintageVoice-{}.wav", self.voice.pitch))
             .save_file()
         {
             match export(&path, &self.pcm) {
@@ -198,28 +204,33 @@ impl Studio {
     fn content(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.tick(&ctx);
-        let shortcut = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let shortcut = !self.presets.editing()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(INK).inner_margin(22))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8., 8.);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.;
-                    ui.label(
-                        RichText::new("Retro")
-                            .size(27.)
-                            .strong()
-                            .color(Color::WHITE),
-                    );
-                    ui.label(RichText::new("Vox").size(27.).strong().color(TEAL));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.;
                         ui.label(
-                            RichText::new(format!("{:.0} Гц", self.voice.pitch))
-                                .monospace()
-                                .size(22.)
-                                .color(GOLD),
+                            RichText::new("Vintage")
+                                .size(27.)
+                                .strong()
+                                .color(Color::WHITE),
                         );
+                        ui.label(RichText::new("Voice").size(27.).strong().color(TEAL));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(
+                                RichText::new(format!("{:.0} Гц", self.voice.pitch))
+                                    .monospace()
+                                    .size(22.)
+                                    .color(GOLD),
+                            );
+                        });
                     });
+                    ui.label(RichText::new("luna-park discoteque").size(13.).color(MUTED));
                 });
                 let mut changed = false;
                 egui::Frame::new()
@@ -240,34 +251,7 @@ impl Studio {
                                 .changed();
                         });
                     });
-                ui.horizontal(|ui| {
-                    ui.add_sized(
-                        [65., 30.],
-                        egui::Label::new(RichText::new("Пресеты").color(MUTED)),
-                    );
-                    for (label, pitch, mouth, throat) in PRESETS {
-                        let selected = (self.voice.pitch, self.voice.mouth, self.voice.throat)
-                            == (pitch, mouth, throat);
-                        if ui
-                            .add_sized([85., 30.], egui::Button::new(label).selected(selected))
-                            .clicked()
-                        {
-                            self.voice.pitch = pitch;
-                            self.voice.mouth = mouth;
-                            self.voice.throat = throat;
-                            changed = true;
-                        }
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add_sized([92., 30.], egui::Button::new("Сбросить"))
-                            .clicked()
-                        {
-                            self.voice = Voice::default();
-                            changed = true;
-                        }
-                    });
-                });
+                changed |= self.presets.controls(ui, &mut self.voice);
                 egui::Frame::new()
                     .fill(PAD)
                     .corner_radius(8)
@@ -376,7 +360,11 @@ impl Studio {
                         ui.label(RichText::new(status).monospace().color(MUTED));
                     });
                 });
-                let message = if self.message.is_empty() {
+                let message = if let Some(err) = &self.presets.load_error
+                    && self.message.is_empty()
+                {
+                    err.as_str()
+                } else if self.message.is_empty() {
                     "Ctrl+Enter для прослушивания и остановки"
                 } else {
                     &self.message
@@ -385,13 +373,24 @@ impl Studio {
                     .id_salt("status")
                     .max_height(48.)
                     .show(ui, |ui| {
-                        ui.label(RichText::new(message).color(if self.error {
-                            Color::LIGHT_RED
-                        } else {
-                            MUTED
-                        }));
+                        if let Some(error) = &self.presets.settings_error {
+                            ui.colored_label(Color::LIGHT_RED, error);
+                        }
+                        ui.label(RichText::new(message).color(
+                            if self.error
+                                || (self.message.is_empty() && self.presets.load_error.is_some())
+                            {
+                                Color::LIGHT_RED
+                            } else {
+                                MUTED
+                            },
+                        ));
                     });
             });
+        self.presets.show_dialog(&ctx, self.voice);
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.presets.remember(self.voice);
+        }
     }
 }
 impl eframe::App for Studio {
@@ -400,15 +399,17 @@ impl eframe::App for Studio {
     }
 }
 
+#[cfg(not(test))]
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([680., 552.])
-            .with_min_inner_size([610., 552.]),
+            .with_title(concat!("VintageVoice ", env!("CARGO_PKG_VERSION")))
+            .with_inner_size([680., 616.])
+            .with_min_inner_size([668., 616.]),
         ..Default::default()
     };
     eframe::run_native(
-        "RetroVox",
+        "VintageVoice",
         options,
         Box::new(|cc| {
             let mut v = egui::Visuals::dark();
@@ -418,7 +419,9 @@ fn main() -> eframe::Result {
             v.widgets.inactive.weak_bg_fill = Color::from_rgb(49, 60, 67);
             v.widgets.active.fg_stroke.color = TEAL;
             cc.egui_ctx.set_visuals(v);
-            Ok(Box::new(Studio::default()))
+            let exe = std::env::current_exe()?;
+            let dir = exe.parent().ok_or("Не найден каталог VintageVoice")?;
+            Ok(Box::new(Studio::portable(dir)))
         }),
     )
 }
@@ -429,14 +432,14 @@ mod tests {
     use egui::{Context, Event, Pos2};
     fn frame(s: &mut Studio, ctx: &Context, events: Vec<Event>) -> egui::FullOutput {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(610., 552.))),
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(668., 616.))),
             events,
             ..Default::default()
         };
         ctx.run_ui(input, |ui| s.content(ui))
     }
     fn click(s: &mut Studio, ctx: &Context, pos: Pos2) {
-        assert!(pos.x < 610. && pos.y < 552.);
+        assert!(pos.x < 668. && pos.y < 616.);
         for pressed in [true, false] {
             frame(
                 s,
@@ -482,8 +485,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("голос.wav");
         frame(&mut s, &ctx, vec![]);
-        for (label, pitch, mouth, throat) in PRESETS {
-            press(&mut s, &ctx, label);
+        for (label, pitch, mouth, throat) in presets::PRESETS {
+            press(&mut s, &ctx, &format!("{label}\n{pitch} Гц"));
             settle(&mut s, &ctx);
             assert_eq!(
                 (s.voice.pitch, s.voice.mouth, s.voice.throat),
@@ -511,6 +514,132 @@ mod tests {
         settle(&mut s, &ctx);
         assert!(s.error && s.pcm.is_empty());
     }
+
+    #[test]
+    fn manage_saved_voices_across_restarts() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("presets.json");
+        let open = || Studio {
+            presets: Presets::open(dir.path()),
+            ..Default::default()
+        };
+        let ctx = Context::default();
+        let mut s = open();
+        frame(&mut s, &ctx, vec![]);
+        s.voice = Voice {
+            pitch: 91.,
+            speed: 1.28,
+            mouth: 0.91,
+            throat: 0.89,
+            sing: true,
+        };
+        let custom = s.voice;
+        press(&mut s, &ctx, "Сохранить как…");
+        frame(&mut s, &ctx, vec![]);
+        frame(&mut s, &ctx, vec![Event::Text("Луна 2".into())]);
+        press(&mut s, &ctx, "Сохранить");
+        assert!(!s.presets.editing());
+        let original = std::fs::read(&path).unwrap();
+        assert!(!String::from_utf8_lossy(&original).contains(&s.text));
+        let ctx = Context::default();
+        let mut s = open();
+        frame(&mut s, &ctx, vec![]);
+        press(&mut s, &ctx, "Мои голоса");
+        frame(&mut s, &ctx, vec![]);
+        press(&mut s, &ctx, "Луна 2");
+        assert_eq!(s.voice, custom);
+        press(&mut s, &ctx, "Монотонный голос");
+        assert!(!s.voice.sing);
+        for action in ["Отмена", "Заменить"] {
+            press(&mut s, &ctx, "Сохранить как…");
+            frame(&mut s, &ctx, vec![]);
+            press(&mut s, &ctx, "Сохранить");
+            frame(&mut s, &ctx, vec![]);
+            press(&mut s, &ctx, action);
+            if action == "Отмена" {
+                assert_eq!(std::fs::read(&path).unwrap(), original);
+            }
+        }
+        assert_ne!(std::fs::read(&path).unwrap(), original);
+        press(&mut s, &ctx, "Переименовать");
+        frame(&mut s, &ctx, vec![]);
+        frame(&mut s, &ctx, vec![Event::Text("яя".into())]);
+        press(&mut s, &ctx, "Применить");
+        let renamed = std::fs::read_to_string(&path).unwrap();
+        assert!(renamed.contains("яя"));
+        for action in ["Отмена", "Да, удалить"] {
+            press(&mut s, &ctx, "Удалить");
+            frame(&mut s, &ctx, vec![]);
+            press(&mut s, &ctx, action);
+            if action == "Отмена" {
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), renamed);
+            }
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
+    }
+
+    #[test]
+    fn reference_voices() {
+        #[derive(serde::Deserialize)]
+        struct Reference {
+            name: String,
+            pitch: u32,
+            mouth: f32,
+            throat: f32,
+            sha256: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Examples {
+            text: String,
+            voices: Vec<Reference>,
+        }
+        let examples: Examples =
+            serde_json::from_str(include_str!("../tests/voices.json")).unwrap();
+        assert_eq!(examples.voices.len(), 7);
+        assert_eq!(examples.voices.len(), presets::PRESETS.len());
+        let ctx = Context::default();
+        let mut s = Studio {
+            text: examples.text,
+            ..Default::default()
+        };
+        frame(&mut s, &ctx, vec![]);
+        for reference in examples.voices {
+            let name = &reference.name;
+            let pitch = reference.pitch;
+            press(&mut s, &ctx, &format!("{name}\n{pitch} Гц"));
+            settle(&mut s, &ctx);
+            assert_eq!(
+                s.voice,
+                Voice {
+                    pitch: pitch as f32,
+                    mouth: reference.mouth,
+                    throat: reference.throat,
+                    ..Voice::default()
+                },
+                "{name}"
+            );
+            assert_eq!(s.pcm.len(), 91056, "{name}");
+            // PCM bytes are platform-sensitive. These references were approved on Windows x64.
+            if cfg!(all(
+                target_os = "windows",
+                target_arch = "x86_64",
+                target_env = "msvc"
+            )) {
+                use sha2::{Digest, Sha256};
+                let bytes = s
+                    .pcm
+                    .iter()
+                    .flat_map(|v| v.to_le_bytes())
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    format!("{:x}", Sha256::digest(bytes)),
+                    reference.sha256,
+                    "{name}"
+                );
+            }
+        }
+    }
+
     #[test]
     #[ignore = "needs a Windows playback device"]
     fn playback_and_stop() {
@@ -524,5 +653,44 @@ mod tests {
         assert!(s.player.as_ref().unwrap().sink.get_pos() > Duration::ZERO);
         press(&mut s, &ctx, "Стоп");
         assert!(s.player.is_none());
+    }
+}
+
+#[cfg(test)]
+mod portable_tests {
+    use super::*;
+    #[test]
+    fn move_folder_restore_and_protect_settings() {
+        let root = tempfile::tempdir().unwrap();
+        let a = root.path().join("Original");
+        let b = root.path().join("Новая папка");
+        std::fs::create_dir(&a).unwrap();
+        let mut s = Studio::portable(&a);
+        let mut stale = Studio::portable(&a);
+        let voice = Voice {
+            pitch: 90.,
+            mouth: 0.91,
+            throat: 0.88,
+            speed: 1.15,
+            sing: true,
+        };
+        s.presets.remember(voice);
+        assert!(s.presets.settings_error.is_none());
+        stale.presets.remember(Voice {
+            pitch: 105.,
+            ..voice
+        });
+        assert!(stale.presets.settings_error.is_some());
+        std::fs::rename(&a, &b).unwrap();
+        let mut s = Studio::portable(&b);
+        assert_eq!(s.voice, voice);
+        s.presets.remember(Voice::default());
+        assert_eq!(Studio::portable(&b).voice, Voice::default());
+        let file = b.join("settings.json");
+        std::fs::write(&file, b"broken").unwrap();
+        let mut s = Studio::portable(&b);
+        assert!(s.presets.settings_error.is_some());
+        s.presets.remember(voice);
+        assert_eq!(std::fs::read(file).unwrap(), b"broken");
     }
 }

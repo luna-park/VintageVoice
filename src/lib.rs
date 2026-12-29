@@ -4,7 +4,9 @@ use russian::Phone;
 use std::f32::consts::TAU;
 
 pub const RATE: u32 = 24000;
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "gui", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "gui", serde(deny_unknown_fields))]
 pub struct Voice {
     pub pitch: f32,
     pub speed: f32,
@@ -178,7 +180,7 @@ impl Synth {
 }
 
 impl Voice {
-    pub fn synthesize(self, text: &str) -> Result<Vec<i16>, String> {
+    pub fn validate(self) -> Result<(), String> {
         for (name, value, min, max) in [
             ("pitch", self.pitch, 70., 320.),
             ("speed", self.speed, 0.5, 2.),
@@ -189,6 +191,10 @@ impl Voice {
                 return Err(format!("{name} вне диапазона {min}..{max}"));
             }
         }
+        Ok(())
+    }
+    pub fn synthesize(self, text: &str) -> Result<Vec<i16>, String> {
+        self.validate()?;
         if text.chars().count() > 4096 {
             return Err("Предел одной фразы - 4096 символов".into());
         }

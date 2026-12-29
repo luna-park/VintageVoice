@@ -1,0 +1,54 @@
+{
+  "text": "Привет! Это мой голос. Ты меня слышишь?",
+  "voices": [
+    {
+      "name": "Deep Core",
+      "pitch": 75,
+      "mouth": 0.84,
+      "throat": 0.8,
+      "sha256": "7aa11f656941276ccb988afb59e0a6765323e496f0de302b3917de250254c653"
+    },
+    {
+      "name": "Classic Toy",
+      "pitch": 90,
+      "mouth": 0.91,
+      "throat": 0.88,
+      "sha256": "d0320a96776259623a4d486fb9eee0fd1151a1d2859c3ef77336dfe2185c525f"
+    },
+    {
+      "name": "Terminal",
+      "pitch": 105,
+      "mouth": 1.0,
+      "throat": 1.0,
+      "sha256": "53a697079b79449a2668b15ad34432722dd38b1594abecf6e76f3395c12ea577"
+    },
+    {
+      "name": "VintageVoice",
+      "pitch": 140,
+      "mouth": 1.0,
+      "throat": 1.0,
+      "sha256": "803498dc78086a7b155612619a30b9897f59bcd7729093303e28677ba476a827"
+    },
+    {
+      "name": "Luna",
+      "pitch": 185,
+      "mouth": 1.1,
+      "throat": 1.07,
+      "sha256": "9d00ac53837ef69abe0d38ee6644b03522c6e583e4b518b673aafb42a5959637"
+    },
+    {
+      "name": "Alice",
+      "pitch": 210,
+      "mouth": 1.16,
+      "throat": 1.12,
+      "sha256": "0476f3d187d3a42aa10c9f4322f221a95c65468c954e403bca11fe37423e9d40"
+    },
+    {
+      "name": "Pixel",
+      "pitch": 235,
+      "mouth": 1.21,
+      "throat": 1.16,
+      "sha256": "882e83e3831524cf40f929296addc8b45a5de033e7f19938488d2ec35af413c6"
+    }
+  ]
+}

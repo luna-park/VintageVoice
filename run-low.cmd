@@ -1,4 +1,4 @@
 @echo off
 setlocal
-set "RETROVOX_LOW=1"
+set "VINTAGEVOICE_LOW=1"
 "%~dp0run.cmd"

@@ -1,9 +1,9 @@
-use retrovox::{RATE, Voice};
 use std::{fs::OpenOptions, path::Path};
+use vintagevoice::{RATE, Voice};
 
 fn write(path: &Path, pcm: &[i16]) -> Result<(), Box<dyn std::error::Error>> {
     let mut file = OpenOptions::new().create_new(true).write(true).open(path)?;
-    retrovox::write_wav(&mut file, pcm)?;
+    vintagevoice::write_wav(&mut file, pcm)?;
     Ok(())
 }
 
@@ -11,7 +11,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let Some(dest) = args.next().filter(|s| s != "--help") else {
         println!(
-            "retrovox FILE.wav \"Русский текст\" [--pitch 140] [--speed 1] [--mouth 1] [--throat 1] [--sing]"
+            "vintagevoice FILE.wav \"Русский текст\" [--pitch 140] [--speed 1] [--mouth 1] [--throat 1] [--sing]"
         );
         return Ok(());
     };
