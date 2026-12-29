@@ -8,11 +8,8 @@ use std::{
 };
 use vintagevoice::{RATE, Voice};
 
-const INK: Color = Color::from_rgb(17, 21, 24);
-const PAD: Color = Color::from_rgb(32, 39, 44);
-const TEAL: Color = Color::from_rgb(96, 229, 199);
-const GOLD: Color = Color::from_rgb(255, 176, 91);
-const MUTED: Color = Color::from_rgb(163, 180, 189);
+mod studio82;
+use studio82::{AMBER, CASE, ERROR, GLASS, GRID, INK, MUTED, PANEL};
 mod presets;
 use presets::Presets;
 
@@ -169,21 +166,26 @@ impl Studio {
         }
     }
     fn waveform(&self, ui: &mut egui::Ui) {
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 76.), egui::Sense::hover());
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 62.), egui::Sense::hover());
         let p = ui.painter();
-        p.rect_filled(r, 8., Color::from_rgb(10, 15, 18));
-        let r = r.shrink2(vec2(12., 6.));
+
         let progress = self.player.as_ref().map_or(0., |v| {
             v.sink.get_pos().as_secs_f32() * RATE as f32 / self.pcm.len() as f32
         });
-        for i in 0..=16 {
+        for i in 0..=22 {
             p.vline(
-                r.left() + r.width() * i as f32 / 16.,
+                r.left() + r.width() * i as f32 / 22.,
                 r.y_range(),
-                (1., PAD),
+                (1., GRID),
             );
         }
-        p.hline(r.x_range(), r.center().y, (1., PAD));
+        for i in 0..=4 {
+            p.hline(
+                r.x_range(),
+                egui::lerp(r.top()..=r.bottom(), i as f32 / 4.),
+                (1., GRID),
+            );
+        }
         let bars = (r.width() / 3.) as usize;
         for i in 0..bars {
             let fraction = i as f32 / bars as f32;
@@ -196,7 +198,14 @@ impl Studio {
                 p.vline(
                     x,
                     r.center().y - h..=r.center().y + h,
-                    (2., if fraction < progress { GOLD } else { TEAL }),
+                    (
+                        2.,
+                        if fraction < progress {
+                            studio82::ORANGE
+                        } else {
+                            AMBER
+                        },
+                    ),
                 );
             }
         }
@@ -207,57 +216,73 @@ impl Studio {
         let shortcut = !self.presets.editing()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(INK).inner_margin(22))
+            .frame(egui::Frame::new().fill(CASE).inner_margin(26))
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing = vec2(8., 8.);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.;
-                        ui.label(
-                            RichText::new("Vintage")
-                                .size(27.)
-                                .strong()
-                                .color(Color::WHITE),
-                        );
-                        ui.label(RichText::new("Voice").size(27.).strong().color(TEAL));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(format!("{:.0} Гц", self.voice.pitch))
-                                    .monospace()
-                                    .size(22.)
-                                    .color(GOLD),
-                            );
-                        });
-                    });
-                    ui.label(RichText::new("luna-park discoteque").size(13.).color(MUTED));
-                });
+                ui.spacing_mut().item_spacing = vec2(8., 11.);
+                studio82::header(ui, self.voice.pitch);
                 let mut changed = false;
                 egui::Frame::new()
-                    .fill(PAD)
-                    .corner_radius(8)
-                    .inner_margin(12)
+                    .fill(GLASS)
+                    .stroke((2., Color::from_gray(15)))
+                    .corner_radius(6)
+                    .inner_margin(14)
                     .show(ui, |ui| {
-                        egui::ScrollArea::vertical().max_height(68.).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 6.;
+                        ui.visuals_mut().override_text_color = Some(AMBER);
+                        ui.visuals_mut().selection.bg_fill = Color::from_rgb(105, 60, 24);
+                        ui.visuals_mut().selection.stroke.color = AMBER;
+                        ui.visuals_mut().text_cursor.stroke.color = AMBER;
+                        egui::ScrollArea::vertical().max_height(45.).show(ui, |ui| {
                             changed |= ui
                                 .add(
                                     egui::TextEdit::multiline(&mut self.text)
                                         .frame(egui::Frame::NONE)
                                         .desired_width(f32::INFINITY)
-                                        .desired_rows(3)
-                                        .font(egui::FontId::proportional(17.))
-                                        .hint_text("Введите фразу на русском языке"),
+                                        .desired_rows(2)
+                                        .font(egui::FontId::monospace(17.))
+                                        .text_color(AMBER)
+                                        .hint_text(
+                                            RichText::new("Введите фразу на русском языке")
+                                                .color(AMBER),
+                                        ),
                                 )
                                 .changed();
+                        });
+                        self.waveform(ui);
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(self.presets.display_name(self.voice))
+                                        .monospace()
+                                        .color(AMBER),
+                                )
+                                .truncate(),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let status = if !self.pcm.is_empty() {
+                                        format!(
+                                            "{:.2} с   /   24 кГц",
+                                            self.pcm.len() as f32 / RATE as f32
+                                        )
+                                    } else if self.error {
+                                        "—".into()
+                                    } else {
+                                        "Синтез…".into()
+                                    };
+                                    ui.label(RichText::new(status).monospace().color(AMBER));
+                                },
+                            );
                         });
                     });
                 changed |= self.presets.controls(ui, &mut self.voice);
                 egui::Frame::new()
-                    .fill(PAD)
+                    .fill(PANEL)
                     .corner_radius(8)
                     .inner_margin(12)
                     .show(ui, |ui| {
-                        ui.spacing_mut().slider_width = ui.available_width() - 204.;
+                        ui.spacing_mut().slider_width = ui.available_width() - 212.;
                         for (label, value, range, digits, tip) in [
                             (
                                 "Высота тона",
@@ -294,16 +319,11 @@ impl Studio {
                                     egui::Layout::left_to_right(egui::Align::Center),
                                     |ui| {
                                         ui.set_min_width(148.);
-                                        ui.label(RichText::new(label).color(Color::WHITE))
+                                        ui.label(RichText::new(label).strong().color(INK))
                                             .on_hover_text(tip);
                                     },
                                 );
-                                let response = ui.add(
-                                    egui::Slider::new(value, range)
-                                        .trailing_fill(true)
-                                        .fixed_decimals(digits)
-                                        .step_by(if digits == 0 { 1. } else { 0.01 }),
-                                );
+                                let response = studio82::fader(ui, value, range, digits);
                                 changed |= response.changed();
                                 #[cfg(test)]
                                 if digits == 0 {
@@ -322,7 +342,6 @@ impl Studio {
                     self.invalidate();
                     ctx.request_repaint();
                 }
-                self.waveform(ui);
                 let ready = !self.pcm.is_empty();
                 ui.horizontal(|ui| {
                     ui.spacing_mut().interact_size.y = 36.;
@@ -331,33 +350,35 @@ impl Studio {
                     } else {
                         "Прослушать"
                     };
-                    let play = ui
-                        .add_enabled(
-                            ready,
-                            egui::Button::new(RichText::new(label).strong().color(INK))
-                                .fill(TEAL)
-                                .min_size(vec2(145., 36.)),
+                    ui.add_enabled_ui(ready, |ui| {
+                        if studio82::key(
+                            ui,
+                            label,
+                            vec2(150., 40.),
+                            studio82::Key::Transport(self.player.is_some()),
                         )
-                        .on_hover_text("Ctrl+Enter");
-                    if play.clicked() || (shortcut && ready) {
-                        self.transport();
-                        ctx.request_repaint();
-                    }
-                    if ui
-                        .add_enabled(ready, egui::Button::new("Сохранить WAV"))
+                        .on_hover_text("Ctrl+Enter")
                         .clicked()
-                    {
-                        self.save();
-                    }
+                            || (shortcut && ready)
+                        {
+                            self.transport();
+                            ctx.request_repaint();
+                        }
+                        if studio82::key(ui, "Сохранить WAV", vec2(156., 40.), studio82::Key::Save)
+                            .clicked()
+                        {
+                            self.save();
+                        }
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let status = if ready {
-                            format!("{:.2} с   /   24 кГц", self.pcm.len() as f32 / RATE as f32)
-                        } else if self.error {
-                            String::new()
-                        } else {
-                            "Синтез…".into()
-                        };
-                        ui.label(RichText::new(status).monospace().color(MUTED));
+                        ui.label(
+                            RichText::new(concat!(
+                                "VINTAGEVOICE   /   ",
+                                env!("CARGO_PKG_VERSION")
+                            ))
+                            .monospace()
+                            .color(INK),
+                        );
                     });
                 });
                 let message = if let Some(err) = &self.presets.load_error
@@ -374,13 +395,13 @@ impl Studio {
                     .max_height(48.)
                     .show(ui, |ui| {
                         if let Some(error) = &self.presets.settings_error {
-                            ui.colored_label(Color::LIGHT_RED, error);
+                            ui.colored_label(ERROR, error);
                         }
                         ui.label(RichText::new(message).color(
                             if self.error
                                 || (self.message.is_empty() && self.presets.load_error.is_some())
                             {
-                                Color::LIGHT_RED
+                                ERROR
                             } else {
                                 MUTED
                             },
@@ -393,8 +414,67 @@ impl Studio {
         }
     }
 }
+
+const WINDOW_SIZE: [f32; 2] = [736., 688.];
+
+// winit rebuilds the native styles when it shows the window. Apply the
+// compact caption to the live HWND and keep the normal taskbar entry.
+#[cfg(windows)]
+fn compact_caption(frame: &eframe::Frame) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows_sys::Win32::{
+        Foundation::RECT,
+        UI::{
+            HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow},
+            WindowsAndMessaging::{
+                GWL_EXSTYLE, GWL_STYLE, GetWindowLongW, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOZORDER, SetWindowLongW, SetWindowPos, WS_EX_APPWINDOW,
+                WS_EX_TOOLWINDOW,
+            },
+        },
+    };
+    let Ok(handle) = frame.window_handle() else {
+        return;
+    };
+    let RawWindowHandle::Win32(win) = handle.as_raw() else {
+        return;
+    };
+    let hwnd = win.hwnd.get() as *mut _;
+    // SAFETY: eframe owns this window for the entire call on its UI thread.
+    unsafe {
+        let old = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let new = old | WS_EX_TOOLWINDOW | WS_EX_APPWINDOW;
+        if old == new {
+            return;
+        }
+        let dpi = GetDpiForWindow(hwnd);
+        let px = |points: f32| (points * dpi as f32 / 96.).round() as i32;
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: px(WINDOW_SIZE[0]),
+            bottom: px(WINDOW_SIZE[1]),
+        };
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+        if dpi != 0 && AdjustWindowRectExForDpi(&mut rect, style, 0, new, dpi) != 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, new as i32);
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                0,
+                0,
+                rect.right - rect.left,
+                rect.bottom - rect.top,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED,
+            );
+        }
+    }
+}
+
 impl eframe::App for Studio {
-    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        #[cfg(windows)]
+        compact_caption(_frame);
         self.content(ui);
     }
 }
@@ -404,21 +484,18 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(concat!("VintageVoice ", env!("CARGO_PKG_VERSION")))
-            .with_inner_size([680., 616.])
-            .with_min_inner_size([668., 616.]),
+            .with_inner_size(WINDOW_SIZE)
+            .with_resizable(false)
+            .with_minimize_button(false)
+            .with_maximize_button(false)
+            .with_close_button(true),
         ..Default::default()
     };
     eframe::run_native(
         "VintageVoice",
         options,
         Box::new(|cc| {
-            let mut v = egui::Visuals::dark();
-            v.selection.bg_fill = Color::from_rgb(24, 92, 84);
-            v.selection.stroke.color = TEAL;
-            v.widgets.inactive.fg_stroke.color = Color::WHITE;
-            v.widgets.inactive.weak_bg_fill = Color::from_rgb(49, 60, 67);
-            v.widgets.active.fg_stroke.color = TEAL;
-            cc.egui_ctx.set_visuals(v);
+            studio82::install(&cc.egui_ctx);
             let exe = std::env::current_exe()?;
             let dir = exe.parent().ok_or("Не найден каталог VintageVoice")?;
             Ok(Box::new(Studio::portable(dir)))
@@ -432,14 +509,14 @@ mod tests {
     use egui::{Context, Event, Pos2};
     fn frame(s: &mut Studio, ctx: &Context, events: Vec<Event>) -> egui::FullOutput {
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(668., 616.))),
+            screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(668., 672.))),
             events,
             ..Default::default()
         };
         ctx.run_ui(input, |ui| s.content(ui))
     }
     fn click(s: &mut Studio, ctx: &Context, pos: Pos2) {
-        assert!(pos.x < 668. && pos.y < 616.);
+        assert!(pos.x < 668. && pos.y < 672.);
         for pressed in [true, false] {
             frame(
                 s,
@@ -481,6 +558,7 @@ mod tests {
     #[test]
     fn presets_controls_and_wav() {
         let ctx = Context::default();
+        studio82::install(&ctx);
         let mut s = Studio::default();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("голос.wav");
@@ -524,6 +602,7 @@ mod tests {
             ..Default::default()
         };
         let ctx = Context::default();
+        studio82::install(&ctx);
         let mut s = open();
         frame(&mut s, &ctx, vec![]);
         s.voice = Voice {
@@ -542,6 +621,7 @@ mod tests {
         let original = std::fs::read(&path).unwrap();
         assert!(!String::from_utf8_lossy(&original).contains(&s.text));
         let ctx = Context::default();
+        studio82::install(&ctx);
         let mut s = open();
         frame(&mut s, &ctx, vec![]);
         press(&mut s, &ctx, "Мои голоса");
@@ -598,6 +678,7 @@ mod tests {
         assert_eq!(examples.voices.len(), 7);
         assert_eq!(examples.voices.len(), presets::PRESETS.len());
         let ctx = Context::default();
+        studio82::install(&ctx);
         let mut s = Studio {
             text: examples.text,
             ..Default::default()
@@ -641,9 +722,55 @@ mod tests {
     }
 
     #[test]
+    fn studio_keys_fit_fixed_window_and_smaller_test_area() {
+        for size in [vec2(668., 672.), WINDOW_SIZE.into()] {
+            let ctx = Context::default();
+            studio82::install(&ctx);
+            let mut s = Studio::default();
+            settle(&mut s, &ctx);
+            let screen = egui::Rect::from_min_size(Pos2::ZERO, size);
+            let mut render = || {
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        ..Default::default()
+                    },
+                    |ui| s.content(ui),
+                )
+            };
+            let _ = render();
+            let output = render();
+            let bounds = |label: &str| {
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(t) if t.galley.text() == label => {
+                            Some(t.visual_bounding_rect())
+                        }
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| panic!("Missing: {label}"))
+            };
+            let menu = bounds("Сохранить как…");
+            let mut end = 0.;
+            for (name, pitch, ..) in presets::PRESETS {
+                let key = bounds(&format!("{name}\n{pitch} Гц"));
+                assert!(screen.contains_rect(key) && key.left() > end && key.bottom() < menu.top());
+                end = key.right();
+            }
+            let play = bounds("Прослушать");
+            let save = bounds("Сохранить WAV");
+            assert!(screen.contains_rect(save) && play.right() < save.left());
+            assert!(bounds("Монотонный голос").bottom() < play.top());
+        }
+    }
+
+    #[test]
     #[ignore = "needs a Windows playback device"]
     fn playback_and_stop() {
         let ctx = Context::default();
+        studio82::install(&ctx);
         let mut s = Studio::default();
         settle(&mut s, &ctx);
         frame(&mut s, &ctx, vec![]);

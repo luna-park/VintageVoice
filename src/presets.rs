@@ -1,4 +1,5 @@
-use eframe::egui::{self, RichText, vec2};
+use crate::studio82;
+use eframe::egui::{self, vec2};
 use std::{
     fs,
     io::Write,
@@ -271,6 +272,23 @@ impl Presets {
         });
     }
 
+    pub fn display_name(&self, voice: Voice) -> String {
+        if let Some(i) = self.selected {
+            let entry = &self.library.items[i];
+            return format!(
+                "{}{}",
+                entry.name,
+                if entry.voice != voice { " *" } else { "" }
+            );
+        }
+        PRESETS
+            .iter()
+            .find(|(_, pitch, mouth, throat)| {
+                (*pitch, *mouth, *throat) == (voice.pitch, voice.mouth, voice.throat)
+            })
+            .map_or_else(|| "Своя настройка".into(), |(name, ..)| name.to_uppercase())
+    }
+
     pub fn controls(&mut self, ui: &mut egui::Ui, voice: &mut Voice) -> bool {
         let before = *voice;
         ui.horizontal(|ui| {
@@ -279,10 +297,13 @@ impl Presets {
             for (name, pitch, mouth, throat) in PRESETS {
                 let selected = self.selected.is_none()
                     && (voice.pitch, voice.mouth, voice.throat) == (pitch, mouth, throat);
-                let label = RichText::new(format!("{name}\n{pitch} Гц")).size(13.);
-                if ui
-                    .add_sized([width, 44.], egui::Button::new(label).selected(selected))
-                    .clicked()
+                if studio82::key(
+                    ui,
+                    &format!("{name}\n{pitch} Гц"),
+                    vec2(width, 51.),
+                    studio82::Key::Preset(selected),
+                )
+                .clicked()
                 {
                     voice.pitch = pitch;
                     voice.mouth = mouth;
@@ -384,7 +405,7 @@ impl Presets {
                 ui.label(&d.name);
             }
             if !d.error.is_empty() {
-                ui.colored_label(egui::Color32::LIGHT_RED, &d.error);
+                ui.colored_label(studio82::ERROR, &d.error);
             }
             ui.horizontal(|ui| {
                 ui.spacing_mut().interact_size.y = 30.;

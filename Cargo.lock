@@ -2413,12 +2413,14 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "hound",
+ "raw-window-handle",
  "rfd",
  "rodio",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
