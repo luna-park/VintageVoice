@@ -42,12 +42,24 @@ impl Playback {
     }
 }
 
+const TYPING_DELAY: Duration = Duration::from_secs(2);
+const VOICE_DELAY: Duration = Duration::from_millis(110);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Action {
+    Playback,
+    Save,
+}
+
 struct Studio {
     presets: Presets,
     text: String,
     voice: Voice,
     pcm: Vec<i16>,
+    // The preview stays visible during edits. Only pcm may be played or saved.
     peaks: Vec<f32>,
+    preview_len: usize,
+    requested: Option<Action>,
     due: Option<Instant>,
     worker: Option<JoinHandle<Result<Vec<i16>, String>>>,
     player: Option<Playback>,
@@ -55,6 +67,8 @@ struct Studio {
     error: bool,
     #[cfg(test)]
     slider: Option<egui::Rect>,
+    #[cfg(test)]
+    save_to: Option<std::path::PathBuf>,
 }
 impl Default for Studio {
     fn default() -> Self {
@@ -64,6 +78,8 @@ impl Default for Studio {
             voice: Voice::default(),
             pcm: vec![],
             peaks: vec![],
+            preview_len: 0,
+            requested: None,
             due: Some(Instant::now()),
             worker: None,
             player: None,
@@ -71,6 +87,8 @@ impl Default for Studio {
             error: false,
             #[cfg(test)]
             slider: None,
+            #[cfg(test)]
+            save_to: None,
         }
     }
 }
@@ -83,13 +101,20 @@ impl Studio {
         studio.presets.restore(&mut studio.voice);
         studio
     }
-    fn invalidate(&mut self) {
+    fn invalidate(&mut self, delay: Duration) {
         self.player = None;
         self.pcm.clear();
-        self.peaks.clear();
+        self.requested = None;
+        if self.text.trim().is_empty() {
+            self.clear_preview();
+        }
         self.error = false;
         self.message.clear();
-        self.due = Some(Instant::now() + Duration::from_millis(110));
+        self.due = Some(Instant::now() + delay);
+    }
+    fn clear_preview(&mut self) {
+        self.peaks.clear();
+        self.preview_len = 0;
     }
     fn tick(&mut self, ctx: &egui::Context) {
         if self.player.as_ref().is_some_and(|p| p.sink.empty()) {
@@ -113,9 +138,14 @@ impl Studio {
                                     / 32768.
                             })
                             .collect();
+                        self.preview_len = samples.len();
                         self.pcm = samples;
                     }
-                    Err(e) => self.fail(e),
+                    Err(e) => {
+                        self.clear_preview();
+                        self.requested = None;
+                        self.fail(e);
+                    }
                 }
             }
         }
@@ -125,14 +155,32 @@ impl Studio {
             let voice = self.voice;
             self.worker = Some(std::thread::spawn(move || voice.synthesize(&text)));
         }
-        if self.player.is_some() || self.worker.is_some() || self.due.is_some() {
+        if self.player.is_some() || self.worker.is_some() {
             ctx.request_repaint_after(Duration::from_millis(25));
+        } else if let Some(due) = self.due {
+            ctx.request_repaint_after(due.saturating_duration_since(Instant::now()));
         }
     }
     fn fail(&mut self, message: String) {
         self.error = true;
         self.message = message;
     }
+    fn request(&mut self, action: Action) {
+        self.requested = Some(action);
+        // A click ends the typing delay, but never bypasses synthesis.
+        if self.due.is_some() {
+            self.due = Some(Instant::now());
+        }
+    }
+
+    fn perform_requested(&mut self) {
+        match self.requested.take() {
+            Some(Action::Playback) => self.transport(),
+            Some(Action::Save) => self.save(),
+            None => (),
+        }
+    }
+
     fn transport(&mut self) {
         if self.player.take().is_none() && !self.pcm.is_empty() {
             self.message.clear();
@@ -145,7 +193,8 @@ impl Studio {
     }
     #[cfg(test)]
     fn save(&mut self) {
-        panic!("Unexpected native dialog")
+        let path = self.save_to.take().expect("Unexpected native dialog");
+        export(&path, &self.pcm).unwrap();
     }
 
     #[cfg(not(test))]
@@ -261,10 +310,12 @@ impl Studio {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    let status = if !self.pcm.is_empty() {
+                                    let status = if self.requested.is_some() {
+                                        "Синтез…".into()
+                                    } else if self.preview_len != 0 {
                                         format!(
                                             "{:.2} с   /   24 кГц",
-                                            self.pcm.len() as f32 / RATE as f32
+                                            self.preview_len as f32 / RATE as f32
                                         )
                                     } else if self.error {
                                         "—".into()
@@ -276,6 +327,7 @@ impl Studio {
                             );
                         });
                     });
+                let text_changed = changed;
                 changed |= self.presets.controls(ui, &mut self.voice);
                 egui::Frame::new()
                     .fill(PANEL)
@@ -339,10 +391,15 @@ impl Studio {
                             .changed();
                     });
                 if changed {
-                    self.invalidate();
+                    self.invalidate(if text_changed {
+                        TYPING_DELAY
+                    } else {
+                        VOICE_DELAY
+                    });
                     ctx.request_repaint();
                 }
-                let ready = !self.pcm.is_empty();
+                let pending = self.due.is_some() || self.worker.is_some();
+                let can_request = !self.pcm.is_empty() || (pending && !self.text.trim().is_empty());
                 ui.horizontal(|ui| {
                     ui.spacing_mut().interact_size.y = 36.;
                     let label = if self.player.is_some() {
@@ -350,7 +407,7 @@ impl Studio {
                     } else {
                         "Прослушать"
                     };
-                    ui.add_enabled_ui(ready, |ui| {
+                    ui.add_enabled_ui(can_request, |ui| {
                         if studio82::key(
                             ui,
                             label,
@@ -359,15 +416,16 @@ impl Studio {
                         )
                         .on_hover_text("Ctrl+Enter")
                         .clicked()
-                            || (shortcut && ready)
+                            || (shortcut && can_request)
                         {
-                            self.transport();
+                            self.request(Action::Playback);
                             ctx.request_repaint();
                         }
                         if studio82::key(ui, "Сохранить WAV", vec2(156., 40.), studio82::Key::Save)
                             .clicked()
                         {
-                            self.save();
+                            self.request(Action::Save);
+                            ctx.request_repaint();
                         }
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -408,6 +466,13 @@ impl Studio {
                         ));
                     });
             });
+        // Process all edits first, even if a worker finished on this frame.
+        if self.presets.editing() {
+            self.requested = None;
+        } else if self.requested.is_some() && !self.pcm.is_empty() {
+            self.perform_requested();
+            ctx.request_repaint();
+        }
         self.presets.show_dialog(&ctx, self.voice);
         if !ctx.input(|i| i.pointer.any_down()) {
             self.presets.remember(self.voice);
@@ -556,6 +621,129 @@ mod tests {
         }
     }
     #[test]
+    fn typing_keeps_both_keys_stable() {
+        let ctx = Context::default();
+        studio82::install(&ctx);
+        let mut s = Studio::default();
+        settle(&mut s, &ctx);
+        frame(&mut s, &ctx, vec![]);
+        let phrase = s.text.clone();
+        press(&mut s, &ctx, &phrase);
+        let keys = |frame: egui::FullOutput| {
+            let faces = frame
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(r)
+                        if r.rect.width() >= 149.
+                            && r.rect.width() <= 157.
+                            && r.rect.height() > 34.
+                            && r.rect.height() < 40. =>
+                    {
+                        Some((r.rect, r.fill))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(faces.len(), 2);
+            faces
+        };
+        let baseline = keys(frame(&mut s, &ctx, vec![]));
+        for letter in ["а", "б", "в"] {
+            let previous = s.text.clone();
+            let previous_peaks = s.peaks.clone();
+            let typed = Instant::now();
+            let edited = frame(&mut s, &ctx, vec![Event::Text(letter.into())]);
+            assert_ne!(s.text, previous);
+            assert_eq!(keys(edited), baseline);
+            assert!(s.pcm.is_empty());
+            assert_eq!(s.peaks, previous_peaks);
+            assert!(s.due.unwrap() >= typed + Duration::from_secs(2));
+            assert!(s.worker.is_none());
+            // Advance just the deadline. The synthesis and GUI events are real.
+            s.due = Some(Instant::now());
+            settle(&mut s, &ctx);
+            assert_eq!(keys(frame(&mut s, &ctx, vec![])), baseline);
+        }
+    }
+
+    #[test]
+    fn early_save_uses_latest_text_and_never_opens_after_a_new_edit() {
+        let ctx = Context::default();
+        studio82::install(&ctx);
+        let mut s = Studio::default();
+        settle(&mut s, &ctx);
+        frame(&mut s, &ctx, vec![]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("новая.wav");
+        s.text = "Новая запись".into();
+        s.invalidate(TYPING_DELAY);
+        s.save_to = Some(path.clone());
+        press(&mut s, &ctx, "Сохранить WAV");
+        assert_eq!(s.requested, Some(Action::Save));
+        assert!(s.due.unwrap() <= Instant::now());
+        assert!(!path.exists());
+        settle(&mut s, &ctx);
+        frame(&mut s, &ctx, vec![]);
+        let saved = hound::WavReader::open(&path)
+            .unwrap()
+            .into_samples::<i16>()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(saved == s.voice.synthesize(&s.text).unwrap());
+        assert!(s.requested.is_none());
+
+        // The user edits again while the old job is running.
+        s.text.push('а');
+        s.invalidate(TYPING_DELAY);
+        press(&mut s, &ctx, "Сохранить WAV");
+        s.tick(&ctx);
+        assert!(s.worker.is_some());
+        s.text.push('б');
+        s.invalidate(Duration::ZERO);
+        settle(&mut s, &ctx);
+        frame(&mut s, &ctx, vec![]);
+        assert!(s.requested.is_none());
+        assert!(s.pcm == s.voice.synthesize(&s.text).unwrap());
+
+        s.text = "123".into();
+        s.invalidate(TYPING_DELAY);
+        press(&mut s, &ctx, "Сохранить WAV");
+        settle(&mut s, &ctx);
+        frame(&mut s, &ctx, vec![]);
+        assert!(s.requested.is_none() && s.pcm.is_empty() && s.peaks.is_empty() && s.error);
+        s.text.clear();
+        s.invalidate(TYPING_DELAY);
+        press(&mut s, &ctx, "Сохранить WAV");
+        assert!(s.requested.is_none());
+    }
+
+    #[test]
+    fn shortcut_skips_delay_even_after_empty_input() {
+        let ctx = Context::default();
+        studio82::install(&ctx);
+        let mut s = Studio {
+            text: "Фраза".into(),
+            ..Studio::default()
+        };
+        s.invalidate(TYPING_DELAY);
+        frame(&mut s, &ctx, vec![]);
+        frame(
+            &mut s,
+            &ctx,
+            vec![Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            }],
+        );
+        assert_eq!(s.requested, Some(Action::Playback));
+        assert!(s.due.unwrap() <= Instant::now());
+    }
+
+    #[test]
     fn presets_controls_and_wav() {
         let ctx = Context::default();
         studio82::install(&ctx);
@@ -588,7 +776,7 @@ mod tests {
         assert!(!s.voice.sing);
         assert_eq!(s.voice.pitch, 140.);
         s.text = "123".into();
-        s.invalidate();
+        s.invalidate(Duration::ZERO);
         settle(&mut s, &ctx);
         assert!(s.error && s.pcm.is_empty());
     }
