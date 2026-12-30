@@ -1,3 +1,4 @@
+param([string]$OutputDirectory = 'dist')
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 $previousFlags = $env:CARGO_ENCODED_RUSTFLAGS
@@ -30,10 +31,10 @@ try {
     $archive = Join-Path $stage "$name.zip"
     Compress-Archive -LiteralPath $folder -DestinationPath $archive
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-    New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
-    $dest = "dist/$name.zip"
+    New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+    $dest = (Join-Path $OutputDirectory "$name.zip")
     if (Test-Path -LiteralPath $dest) {
-        $dest = "dist/$name-$($hash.Substring(0,12)).zip"
+        $dest = (Join-Path $OutputDirectory "$name-$($hash.Substring(0,12)).zip")
     }
     Copy-Item -LiteralPath $archive -Destination $dest
     "$hash  $(Split-Path -Leaf $dest)" | Set-Content -Encoding ascii -LiteralPath "$dest.sha256"

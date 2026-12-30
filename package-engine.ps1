@@ -1,6 +1,7 @@
 param(
     [ValidateSet('x86','x64')][string[]]$Architecture = @('x86','x64'),
-    [switch]$NoStress
+    [switch]$NoStress,
+    [string]$OutputDirectory = 'dist'
 )
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
@@ -37,9 +38,9 @@ try {
         $zip = "$stage/$name.zip"
         Compress-Archive -LiteralPath $root -DestinationPath $zip
         $hash = (Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant()
-        New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
-        $dest = "dist/$name.zip"
-        if (Test-Path -LiteralPath $dest) { $dest = "dist/$name-$($hash.Substring(0,12)).zip" }
+        New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
+        $dest = (Join-Path $OutputDirectory "$name.zip")
+        if (Test-Path -LiteralPath $dest) { $dest = (Join-Path $OutputDirectory "$name-$($hash.Substring(0,12)).zip") }
         Copy-Item -LiteralPath $zip -Destination $dest
         "$hash  $(Split-Path -Leaf $dest)" | Set-Content -Encoding ascii -LiteralPath "$dest.sha256"
         Write-Output "$dest  $hash"

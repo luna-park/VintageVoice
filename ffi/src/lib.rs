@@ -145,3 +145,153 @@ pub unsafe extern "C" fn vv_free(result: *mut VvResult) {
         drop(unsafe { Box::from_raw(result) });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ptr;
+
+    // Exercise only the public ABI. Keep the two buffers live until checked.
+    fn synth(text: &CStr, voice: &VvVoice) -> (Vec<i16>, String) {
+        unsafe {
+            let result = vv_synthesize(text.as_ptr(), voice);
+            assert!(!result.is_null());
+            let mut n = usize::MAX;
+            let data = vv_samples(result, &mut n);
+            assert_eq!(data.is_null(), n == 0);
+            let audio = if n == 0 {
+                Vec::new()
+            } else {
+                std::slice::from_raw_parts(data, n).to_vec()
+            };
+            let detail = CStr::from_ptr(vv_message(result))
+                .to_str()
+                .unwrap()
+                .to_owned();
+            vv_free(result);
+            (audio, detail)
+        }
+    }
+
+    fn preset(i: u32) -> VvVoice {
+        let mut v = std::mem::MaybeUninit::uninit();
+        unsafe {
+            assert_eq!(vv_preset(i, v.as_mut_ptr()), 1);
+            v.assume_init()
+        }
+    }
+
+    #[test]
+    fn version_and_all_presets() {
+        assert_eq!(vv_abi_version(), 1);
+        assert_eq!(
+            unsafe { CStr::from_ptr(vv_version()) }.to_str().unwrap(),
+            engine::VERSION
+        );
+        assert_eq!(vv_sample_rate(), 24000);
+        let names = [
+            "Deep Core",
+            "Classic Toy",
+            "Terminal",
+            "VintageVoice",
+            "Luna",
+            "Alice",
+            "Pixel",
+        ];
+        assert_eq!(vv_preset_count() as usize, names.len());
+        for (i, name) in names.into_iter().enumerate() {
+            let p = preset(i as u32);
+            assert_eq!(
+                unsafe { CStr::from_ptr(vv_preset_name(i as u32)) }
+                    .to_str()
+                    .unwrap(),
+                name
+            );
+            let (pcm, warning) = synth(c"Алло!", &p);
+            assert!(warning.is_empty());
+            assert!(pcm == Voice::preset(i).unwrap().synthesize("Алло!").unwrap());
+        }
+    }
+
+    #[test]
+    fn nulls_and_invalid_parameters() {
+        let mut v = preset(1);
+        unsafe {
+            assert!(vv_preset_name(7).is_null());
+            assert_eq!(vv_preset(u32::MAX, &mut v), 0);
+            assert_eq!(v.pitch, 90.);
+            assert_eq!(vv_preset(1, ptr::null_mut()), 0);
+            assert!(vv_synthesize(ptr::null(), &v).is_null());
+            assert!(vv_synthesize(c"x".as_ptr(), ptr::null()).is_null());
+            let mut n = 1;
+            assert!(vv_samples(ptr::null(), &mut n).is_null());
+            assert_eq!(n, 0);
+            assert!(vv_message(ptr::null()).is_null());
+            vv_free(ptr::null_mut());
+        }
+        let failed = |text: &CStr, v: &VvVoice| {
+            let (pcm, error) = synth(text, v);
+            assert!(pcm.is_empty() && !error.is_empty());
+        };
+        failed(c"", &v);
+        failed(c"\xff", &v);
+        failed(
+            c"тест",
+            &VvVoice {
+                sing: 2,
+                ..preset(1)
+            },
+        );
+        failed(
+            c"тест",
+            &VvVoice {
+                pitch: f32::NAN,
+                ..preset(1)
+            },
+        );
+        failed(
+            c"тест",
+            &VvVoice {
+                speed: 0.,
+                ..preset(1)
+            },
+        );
+        failed(
+            c"тест",
+            &VvVoice {
+                mouth: 2.,
+                ..preset(1)
+            },
+        );
+        failed(
+            c"тест",
+            &VvVoice {
+                throat: 0.,
+                ..preset(1)
+            },
+        );
+    }
+
+    #[test]
+    fn results_are_independent_and_warnings_preserve_audio() {
+        let v = preset(1);
+        unsafe {
+            let a = vv_synthesize(c"Алло★".as_ptr(), &v);
+            assert!(!a.is_null());
+            assert!(vv_samples(a, ptr::null_mut()).is_null());
+            let (expected, warning) = synth(c"Алло", &v);
+            assert!(warning.is_empty());
+            let mut n = 0;
+            let data = vv_samples(a, &mut n);
+            assert!(!data.is_null() && n == expected.len());
+            assert!(std::slice::from_raw_parts(data, n) == expected);
+            assert!(
+                CStr::from_ptr(vv_message(a))
+                    .to_str()
+                    .unwrap()
+                    .contains('★')
+            );
+            vv_free(a);
+        }
+    }
+}
