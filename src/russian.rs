@@ -102,12 +102,39 @@ fn word(text: &str, out: &mut Vec<Phone>) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn parse(text: &str) -> Result<Vec<Phone>, String> {
+#[derive(Default)]
+pub(crate) struct Skipped {
+    count: usize,
+    examples: Vec<char>,
+}
+
+impl Skipped {
+    fn record(&mut self, c: char) {
+        self.count += 1;
+        if self.examples.len() < 5 && !self.examples.contains(&c) {
+            self.examples.push(c);
+        }
+    }
+    pub fn warning(&self) -> Option<String> {
+        if self.count == 0 {
+            return None;
+        }
+        let examples = self
+            .examples
+            .iter()
+            .map(|c| c.escape_debug().to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        Some(format!("Пропущено символов: {} ({examples}).", self.count))
+    }
+}
+
+pub(crate) fn parse(text: &str, skipped: &mut Skipped) -> Result<Vec<Phone>, String> {
     let mut out: Vec<Phone> = Vec::new();
     let mut buf = String::new();
-    for c in text.to_lowercase().chars().chain([' ']) {
-        if matches!(c, 'а'..='я' | 'ё' | '\u{301}') {
-            buf.push(c);
+    for c in crate::normalize::expand(text).chars().chain([' ']) {
+        if matches!(c, 'а'..='я' | 'А'..='Я' | 'ё' | 'Ё' | '\u{301}') {
+            buf.extend(c.to_lowercase());
             continue;
         }
         if !buf.is_empty() {
@@ -121,9 +148,9 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Phone>, String> {
             '"' | '«' | '»' | '(' | ')' => 0,
             _ if c.is_whitespace() => 42,
             _ => {
-                return Err(format!(
-                    "Неподдерживаемый символ {c}. Используйте русские слова."
-                ));
+                // A skipped symbol still separates adjacent words.
+                skipped.record(c);
+                42
             }
         };
         if c == '?' {
@@ -151,7 +178,10 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Phone>, String> {
         }
     }
     if out.is_empty() {
-        return Err("Нет текста для синтеза".into());
+        return Err(match skipped.warning() {
+            Some(warning) => format!("Нет текста для синтеза. {warning}"),
+            None => "Нет текста для синтеза".into(),
+        });
     }
     Ok(out)
 }
@@ -159,6 +189,58 @@ pub(crate) fn parse(text: &str) -> Result<Vec<Phone>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn parse(text: &str) -> Result<Vec<Phone>, String> {
+        super::parse(text, &mut Skipped::default())
+    }
+
+    #[test]
+    fn latin_alphabet_and_abbreviations() {
+        for (input, spoken) in [
+            (
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+                "эй би си ди и эф джи эйч ай джей кей эл эм эн оу пи кью ар эс ти ю ви дабл ю икс уа́й зи",
+            ),
+            ("A B C", "эй би си"),
+            ("2 - 1 = 1", "два ми́нус оди́н равно́ оди́н"),
+            ("5 − 3", "пять ми́нус три"),
+            ("Файл-2", "файл-два"),
+            ("USB CPU DJ VIP", "ю эс би си пи ю ди джей ви ай пи"),
+            ("Сохрани WAV или MiDi?", "Сохрани вэйв или миди?"),
+            ("ДоUSBпосле", "До ю эс би после"),
+            ("Hello world", "хэло́у уо́рлд"),
+            ("Game over!", "гэ́йм о́увэр!"),
+            ("VintageVoice", "ви́нтидж во́йс"),
+            ("Luna Park Discoteque", "лу́на па́рк дискотэ́к"),
+            ("До123после", "до сто два́дцать три после"),
+            (
+                "-3.14 + 2 = 50%",
+                "ми́нус три то́чка четы́рнадцать плюс два равно́ пятьдеся́т проце́нтов",
+            ),
+            ("2,05. 12 %", "два запята́я ноль пять. двена́дцать проце́нтов"),
+            ("WAVS", "дабл ю эй ви эс"),
+        ] {
+            let expected = parse(spoken).unwrap();
+            for text in [input.to_owned(), input.to_lowercase()] {
+                let mut skipped = Skipped::default();
+                assert_eq!(
+                    super::parse(&text, &mut skipped).unwrap(),
+                    expected,
+                    "{text}"
+                );
+                assert!(skipped.warning().is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn unknown_symbols_are_separators() {
+        let mut skipped = Skipped::default();
+        let p = super::parse("★начало★🚀конец!", &mut skipped).unwrap();
+        assert_eq!(p, parse("начало конец!").unwrap());
+        assert_eq!(skipped.count, 3);
+        assert_eq!(skipped.examples, vec!['★', '🚀']);
+    }
+
     #[test]
     fn russian_rules() {
         let p = parse("Ёж, мяч, съём, дуб?").unwrap();
@@ -177,7 +259,7 @@ mod tests {
                 .sound,
             'о'
         );
-        for bad in ["", "123", "hello", "...", "а\u{301}\u{301}"] {
+        for bad in ["", "💬", "★", "...", "а\u{301}\u{301}"] {
             assert!(parse(bad).is_err());
         }
     }

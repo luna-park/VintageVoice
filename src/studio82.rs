@@ -82,7 +82,7 @@ pub fn header(ui: &mut Ui, pitch: f32) {
         egui::FontFamily::Proportional
     };
     let mut x = r.left();
-    for (part, color) in [("Vintage", INK), ("Voice", RUST)] {
+    for (part, color) in [("Винтаж", INK), ("Голос", RUST)] {
         let text = RichText::new(part)
             .font(FontId::new(31., family.clone()))
             .italics()

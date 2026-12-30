@@ -61,8 +61,9 @@ struct Studio {
     preview_len: usize,
     requested: Option<Action>,
     due: Option<Instant>,
-    worker: Option<JoinHandle<Result<Vec<i16>, String>>>,
+    worker: Option<JoinHandle<Result<vintagevoice::Speech, String>>>,
     player: Option<Playback>,
+    warning: Option<String>,
     message: String,
     error: bool,
     #[cfg(test)]
@@ -83,6 +84,7 @@ impl Default for Studio {
             due: Some(Instant::now()),
             worker: None,
             player: None,
+            warning: None,
             message: String::new(),
             error: false,
             #[cfg(test)]
@@ -104,6 +106,7 @@ impl Studio {
     fn invalidate(&mut self, delay: Duration) {
         self.player = None;
         self.pcm.clear();
+        self.warning = None;
         self.requested = None;
         if self.text.trim().is_empty() {
             self.clear_preview();
@@ -130,7 +133,9 @@ impl Studio {
             // A newer edit supersedes any result still in flight.
             if self.due.is_none() {
                 match result {
-                    Ok(samples) => {
+                    Ok(speech) => {
+                        self.warning = speech.warning;
+                        let samples = speech.pcm;
                         self.peaks = samples
                             .chunks(samples.len().div_ceil(480).max(1))
                             .map(|chunk| {
@@ -153,7 +158,9 @@ impl Studio {
             self.due = None;
             let text = self.text.clone();
             let voice = self.voice;
-            self.worker = Some(std::thread::spawn(move || voice.synthesize(&text)));
+            self.worker = Some(std::thread::spawn(move || {
+                voice.synthesize_with_report(&text)
+            }));
         }
         if self.player.is_some() || self.worker.is_some() {
             ctx.request_repaint_after(Duration::from_millis(25));
@@ -291,7 +298,7 @@ impl Studio {
                                         .font(egui::FontId::monospace(17.))
                                         .text_color(AMBER)
                                         .hint_text(
-                                            RichText::new("Введите фразу на русском языке")
+                                            RichText::new("Введите текст, число или аббревиатуру")
                                                 .color(AMBER),
                                         ),
                                 )
@@ -452,6 +459,9 @@ impl Studio {
                     .id_salt("status")
                     .max_height(48.)
                     .show(ui, |ui| {
+                        if let Some(warning) = &self.warning {
+                            ui.colored_label(INK, warning);
+                        }
                         if let Some(error) = &self.presets.settings_error {
                             ui.colored_label(ERROR, error);
                         }
@@ -706,7 +716,7 @@ mod tests {
         assert!(s.requested.is_none());
         assert!(s.pcm == s.voice.synthesize(&s.text).unwrap());
 
-        s.text = "123".into();
+        s.text = "★★★".into();
         s.invalidate(TYPING_DELAY);
         press(&mut s, &ctx, "Сохранить WAV");
         settle(&mut s, &ctx);
@@ -716,6 +726,79 @@ mod tests {
         s.invalidate(TYPING_DELAY);
         press(&mut s, &ctx, "Сохранить WAV");
         assert!(s.requested.is_none());
+    }
+
+    #[test]
+    fn typed_words_and_numbers_export_together() {
+        let ctx = Context::default();
+        studio82::install(&ctx);
+        let mut s = Studio::default();
+        settle(&mut s, &ctx);
+        frame(&mut s, &ctx, vec![]);
+        let original = s.text.clone();
+        press(&mut s, &ctx, &original);
+        frame(
+            &mut s,
+            &ctx,
+            vec![Event::Key {
+                key: egui::Key::A,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::COMMAND,
+            }],
+        );
+        let text = "Hello world! VintageVoice. 123. 50%.";
+        frame(&mut s, &ctx, vec![Event::Text(text.into())]);
+        assert_eq!(s.text, text);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("английский.wav");
+        s.save_to = Some(path.clone());
+        press(&mut s, &ctx, "Сохранить WAV");
+        settle(&mut s, &ctx);
+        frame(&mut s, &ctx, vec![]);
+        assert!(s.warning.is_none() && !s.error);
+        let pcm = hound::WavReader::open(path)
+            .unwrap()
+            .into_samples::<i16>()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(
+            pcm == s
+                .voice
+                .synthesize("Хэло́у уо́рлд! Ви́нтидж во́йс. Сто два́дцать три. Пятьдеся́т проце́нтов.")
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn latin_warning_survives_export_and_clears_on_edit() {
+        let ctx = Context::default();
+        studio82::install(&ctx);
+        let mut s = Studio {
+            text: "До. USB★MIDI. После.".into(),
+            ..Studio::default()
+        };
+        settle(&mut s, &ctx);
+        let output = frame(&mut s, &ctx, vec![]);
+        assert!(!s.error);
+        assert!(output.shapes.iter().any(|item| matches!(&item.shape,egui::Shape::Text(t) if t.galley.text().contains("Пропущено символов: 1 (★)"))));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("голос.wav");
+        s.save_to = Some(path.clone());
+        press(&mut s, &ctx, "Сохранить WAV");
+        let saved = hound::WavReader::open(path)
+            .unwrap()
+            .into_samples::<i16>()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(saved == s.voice.synthesize("До. Ю эс би миди. После.").unwrap());
+        assert!(s.warning.is_some());
+        s.text = "CPU".into();
+        s.invalidate(Duration::ZERO);
+        assert!(s.warning.is_none());
+        settle(&mut s, &ctx);
+        assert!(s.warning.is_none() && !s.error && !s.pcm.is_empty());
     }
 
     #[test]
@@ -775,7 +858,7 @@ mod tests {
         press(&mut s, &ctx, "Сбросить");
         assert!(!s.voice.sing);
         assert_eq!(s.voice.pitch, 140.);
-        s.text = "123".into();
+        s.text = "★★★".into();
         s.invalidate(Duration::ZERO);
         settle(&mut s, &ctx);
         assert!(s.error && s.pcm.is_empty());

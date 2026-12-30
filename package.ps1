@@ -19,6 +19,8 @@ try {
     Copy-Item -LiteralPath "$bin/vintagevoice-gui.exe" -Destination "$folder/VintageVoice.exe"
     Copy-Item -LiteralPath "$bin/vintagevoice.exe" -Destination "$folder/VintageVoice-CLI.exe"
     Copy-Item -LiteralPath 'docs/portable.txt' -Destination "$folder/README.txt"
+    $notice = Get-Content -Raw -Encoding utf8 -LiteralPath 'vendor/cmudict/LICENSE'
+    Add-Content -Encoding utf8 -LiteralPath "$folder/README.txt" -Value ("`r`nCMUdict`r`n" + $notice)
     $archive = Join-Path $stage "$name.zip"
     Compress-Archive -LiteralPath $folder -DestinationPath $archive
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()

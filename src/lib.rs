@@ -1,4 +1,5 @@
 //! Independent Russian source-filter speech synthesizer.
+mod normalize;
 mod russian;
 use russian::Phone;
 use std::f32::consts::TAU;
@@ -179,6 +180,12 @@ impl Synth {
     }
 }
 
+/// Synthesized mono PCM and a non-fatal warning for skipped symbols.
+pub struct Speech {
+    pub pcm: Vec<i16>,
+    pub warning: Option<String>,
+}
+
 impl Voice {
     pub fn validate(self) -> Result<(), String> {
         for (name, value, min, max) in [
@@ -194,11 +201,16 @@ impl Voice {
         Ok(())
     }
     pub fn synthesize(self, text: &str) -> Result<Vec<i16>, String> {
+        self.synthesize_with_report(text).map(|speech| speech.pcm)
+    }
+
+    pub fn synthesize_with_report(self, text: &str) -> Result<Speech, String> {
         self.validate()?;
         if text.chars().count() > 4096 {
             return Err("Предел одной фразы - 4096 символов".into());
         }
-        let phones = russian::parse(text)?;
+        let mut skipped = russian::Skipped::default();
+        let phones = russian::parse(text, &mut skipped)?;
         let mut synth = Synth::default();
         let mut out = Vec::new();
         let pause = *phones.last().unwrap();
@@ -207,7 +219,10 @@ impl Voice {
             let next = phones.get(i + 1).copied().unwrap_or(pause);
             synth.segment(self, p, prev, next, &mut out);
         }
-        Ok(out)
+        Ok(Speech {
+            pcm: out,
+            warning: skipped.warning(),
+        })
     }
 }
 
@@ -231,6 +246,25 @@ pub fn write_wav(file: &mut std::fs::File, pcm: &[i16]) -> Result<(), hound::Err
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn limit_applies_before_spelling_and_warnings_are_bounded() {
+        let voice = Voice::default();
+        let text = format!("{}W", " ".repeat(4095));
+        assert!(voice.synthesize(&text).unwrap() == voice.synthesize("дабл ю").unwrap());
+        assert!(
+            voice
+                .synthesize(&(text + "A"))
+                .unwrap_err()
+                .contains("4096")
+        );
+        let speech = voice.synthesize_with_report("@#$^&*|~_/ DJ").unwrap();
+        assert_eq!(
+            speech.warning.as_deref(),
+            Some("Пропущено символов: 10 (@, #, $, ^, &).")
+        );
+        assert!(speech.pcm == voice.synthesize("ди джей").unwrap());
+    }
+
     #[test]
     fn repeatable_and_tunable() {
         let v = Voice::default();

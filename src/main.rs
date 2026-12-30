@@ -11,7 +11,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let Some(dest) = args.next().filter(|s| s != "--help") else {
         println!(
-            "vintagevoice FILE.wav \"Русский текст\" [--pitch 140] [--speed 1] [--mouth 1] [--throat 1] [--sing]"
+            "vintagevoice FILE.wav \"Текст\" [--pitch 140] [--speed 1] [--mouth 1] [--throat 1] [--sing]"
         );
         return Ok(());
     };
@@ -31,7 +31,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err(format!("Неизвестный параметр {key}").into()),
         }
     }
-    let pcm = v.synthesize(&text)?;
+    let speech = v.synthesize_with_report(&text)?;
+    if let Some(warning) = speech.warning {
+        eprintln!("{warning}");
+    }
+    let pcm = speech.pcm;
     write(Path::new(&dest), &pcm)?;
     println!("{dest} ({:.2} s)", pcm.len() as f32 / RATE as f32);
     Ok(())
