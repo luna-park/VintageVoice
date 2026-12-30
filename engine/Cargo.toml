@@ -1,0 +1,16 @@
+[package]
+description = "Offline Russian formant speech synthesis with English pronunciation and stress dictionaries"
+name = "vintagevoice-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["stress"]
+stress = []
+serde = ["dep:serde"]
+
+[dependencies]
+hound = "3.5"
+serde = { version = "1", features = ["derive"], optional = true }

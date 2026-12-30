@@ -7,13 +7,15 @@
 
 ## Исходники
 
-- `src/normalize.rs` раскрывает слова и числа до фонетического разбора. Словарь и условия поставки описаны в [vendor/cmudict](vendor/cmudict/README.md).
-- `src/russian.rs` разбирает текст, ударения и паузы.
-- `src/lib.rs` генерирует моно PCM 24 кГц, 16 бит, и кодирует WAV.
+- `engine/src/normalize.rs` раскрывает слова и числа до фонетического разбора. Словарь и условия поставки описаны в [engine/vendor/cmudict](engine/vendor/cmudict/README.md).
+- `engine/src/russian.rs` разбирает текст, ударения и паузы.
+- `engine/src/lib.rs` генерирует моно PCM 24 кГц, 16 бит, и кодирует WAV.
 - `src/main.rs` обслуживает CLI. Существующий WAV должен оставаться целым при отказе записи.
 - `src/gui.rs` управляет окном, синтезом, плеером и экспортом. Включай feature `gui`.
 - `src/studio82.rs` задаёт палитру, оформление корпуса, клавиш и фейдеров.
-- `src/presets.rs` содержит встроенные голоса, проверку имён, чтение и запись настроек.
+- `src/presets.rs` управляет пользовательскими голосами и настройками. Встроенные пресеты находятся в engine/src/lib.rs.
+- engine/src/stress.rs читает встроенную таблицу ударений. При изменении данных проверь engine/data/stress/README.md и обе лицензии в выдаче.
+- ffi/ содержит C ABI. Версия продукта едина для трёх пакетов, меняй её только в workspace.package. Проверяй обе архитектуры C-примером из SDK.
 
 ## Перед изменениями
 
@@ -34,10 +36,10 @@
 Выполняй из корня проекта в PowerShell.
 
 ```powershell
-cargo fmt --check
-cargo clippy --release --locked --all-targets --features gui -- -D warnings
-cargo test --release --locked
-cargo test --release --locked --features gui
+cargo fmt --all --check
+cargo clippy --release --locked --workspace --all-targets --features gui -- -D warnings
+cargo test --release --locked --workspace --no-default-features
+cargo test --release --locked --workspace --features gui
 cargo build --release --locked --features gui
 ```
 

@@ -2409,7 +2409,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vintagevoice"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "eframe",
  "hound",
@@ -2420,7 +2420,23 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "vintagevoice-engine",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "vintagevoice-engine"
+version = "0.3.0"
+dependencies = [
+ "hound",
+ "serde",
+]
+
+[[package]]
+name = "vintagevoice-ffi"
+version = "0.3.0"
+dependencies = [
+ "vintagevoice-engine",
 ]
 
 [[package]]

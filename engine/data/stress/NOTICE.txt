@@ -1,0 +1,9 @@
+Russian stress data (ru.bin) - CC BY-SA 4.0
+Source: Wiktionary contributors, https://www.wiktionary.org/
+Derived from eugenysilin/russian-ukrainian-stress-data, revision
+43f8dbb2b1af21350ec8d4109055de2dab06dc0f
+https://github.com/eugenysilin/russian-ukrainian-stress-data
+Modified for VintageVoice: filtered to Russian word forms with non-default
+stress, encoded as a compact acyclic dictionary. This derived data file
+is distributed under https://creativecommons.org/licenses/by-sa/4.0/
+The license applies to the dictionary data.

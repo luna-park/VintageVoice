@@ -31,20 +31,25 @@ fn word(text: &str, out: &mut Vec<Phone>) -> Result<(), String> {
         .filter(|(_, c)| vowel(**c))
         .map(|(i, _)| i)
         .collect();
-    let syllable = match text {
-        "привет" | "луна" | "проверка" | "игрушка" | "тебя" | "меня" | "сейчас" | "один"
-        | "начать" | "звучит" | "пока" | "ещё" => 1,
-        "дискотека" | "повтори" | "говорит" | "хорошо" | "молоко" | "говорящая" => {
-            2
-        }
-        "робот" | "слышу" | "связи" | "восемь" | "голос" | "первый" => {
-            0
-        }
-        _ => vowels.len().saturating_sub(2),
-    };
     let stress = marked
         .or_else(|| letters.iter().position(|&c| c == 'ё'))
-        .or_else(|| vowels.get(syllable).copied());
+        .or_else(|| {
+            #[cfg(feature = "stress")]
+            if vowels.len() > 1
+                && let Some(n) = crate::stress::from_end(text)
+            {
+                return vowels.len().checked_sub(n).map(|i| vowels[i]);
+            }
+            let syllable = match text {
+                "привет" | "луна" | "тебя" | "меня" | "сейчас" | "один" | "начать" | "звучит"
+                | "пока" => 1,
+                "дискотека" | "повтори" | "говорит" | "хорошо" | "молоко" | "говорящая" => {
+                    2
+                }
+                _ => vowels.len().saturating_sub(2),
+            };
+            vowels.get(syllable).copied()
+        });
     for (i, &c) in letters.iter().enumerate() {
         let next = letters.get(i + 1).copied().unwrap_or(' ');
         let prev = i.checked_sub(1).map(|j| letters[j]).unwrap_or(' ');

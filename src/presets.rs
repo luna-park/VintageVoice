@@ -7,15 +7,7 @@ use std::{
 };
 use vintagevoice::Voice;
 
-pub(super) const PRESETS: [(&str, f32, f32, f32); 7] = [
-    ("Deep Core", 75., 0.84, 0.80),
-    ("Classic Toy", 90., 0.91, 0.88),
-    ("Terminal", 105., 1., 1.),
-    ("VintageVoice", 140., 1., 1.),
-    ("Luna", 185., 1.10, 1.07),
-    ("Alice", 210., 1.16, 1.12),
-    ("Pixel", 235., 1.21, 1.16),
-];
+pub(super) use vintagevoice::PRESETS;
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]

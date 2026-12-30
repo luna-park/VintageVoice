@@ -1,0 +1,17 @@
+[package]
+name = "vintagevoice-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "vintagevoice_engine"
+crate-type = ["cdylib"]
+
+[features]
+default = ["stress"]
+stress = ["engine/stress"]
+
+[dependencies]
+engine = { package = "vintagevoice-engine", path = "../engine", default-features = false }
