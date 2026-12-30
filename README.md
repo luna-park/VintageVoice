@@ -1,16 +1,23 @@
-# VintageVoice 0.3.0
+# VintageVoice 0.3.1
 
 **VintageVoice ("ВинтажГолос")** - автономный формантный синтезатор речи.
 Он превращает русский текст, английские слова, числа и аббревиатуры в голос
 электронной игрушки или ретрокомпьютера. Для синтеза не нужны интернет,
 облачный API, нейросети или записи дикторов.
 
-[Скачать для Windows x64](https://github.com/luna-park/VintageVoice/releases/download/v0.3.0/VintageVoice-0.3.0-windows-x64-portable.zip) ·
-[Все файлы выпуска](https://github.com/luna-park/VintageVoice/releases/tag/v0.3.0) ·
+[Скачать для Windows x64](https://github.com/luna-park/VintageVoice/releases/download/v0.3.1/VintageVoice-0.3.1-windows-x64-portable.zip) ·
+[Все файлы выпуска](https://github.com/luna-park/VintageVoice/releases/tag/v0.3.1) ·
 [Встроить в свой проект](#как-встроить-tts-в-свой-проект) ·
 [Как устроен синтез](docs/synthesis.md)
 
 ![Окно VintageVoice 0.3.0 с семью голосами, формой волны и настройками тембра](docs/images/vintagevoice.png)
+
+## Что изменилось в 0.3.1
+
+Обновлены инструменты разработчика. В [исходниках выпуска](https://github.com/luna-park/VintageVoice/tree/v0.3.1/scripts)
+есть единая команда сборки приложения, четырёх SDK и Rust-пакета, а также
+повторная проверка манифеста. Добавлены тесты C ABI и сравнение PCM семи
+голосов между x86 и x64. Звучание и формат пользовательских настроек сохранены.
 
 ## Как озвучить первую фразу
 
@@ -40,10 +47,10 @@
 
 ## Как встроить TTS в свой проект
 
-| Задача | Что взять из [выпуска](https://github.com/luna-park/VintageVoice/releases/tag/v0.3.0) |
+| Задача | Что взять из [выпуска](https://github.com/luna-park/VintageVoice/releases/tag/v0.3.1) |
 |---|---|
-| Синтез в Rust без GUI | `vintagevoice-engine-0.3.0.crate` или зависимость из Git |
-| C/C++, Python, C# или другой клиент C ABI | SDK `VintageVoice-Engine-0.3.0-windows-x64.zip` либо `x86` |
+| Синтез в Rust без GUI | `vintagevoice-engine-0.3.1.crate` или зависимость из Git |
+| C/C++, Python, C# или другой клиент C ABI | SDK `VintageVoice-Engine-0.3.1-windows-x64.zip` либо `x86` |
 | Озвучивание из скрипта отдельным процессом | `VintageVoice-CLI.exe` из портативной версии |
 
 Полная сборка содержит словарь ударений для 1 889 613 русских словоформ.
@@ -55,11 +62,11 @@
 В разделе `[dependencies]` вашего Cargo.toml закрепите тег.
 
 ```toml
-vintagevoice-engine = { git = "https://github.com/luna-park/VintageVoice.git", tag = "v0.3.0" }
+vintagevoice-engine = { git = "https://github.com/luna-park/VintageVoice.git", tag = "v0.3.1" }
 ```
 
 Для локальной разработки распакуйте архив `.crate` (tar.gz) и укажите
-`vintagevoice-engine = { path = "../vintagevoice-engine-0.3.0" }` вместо Git.
+`vintagevoice-engine = { path = "../vintagevoice-engine-0.3.1" }` вместо Git.
 Для отключения словаря ударений добавьте `default-features = false` в зависимость.
 
 ```rust
@@ -174,7 +181,7 @@ Rust targets и инструменты MSVC. Для одной архитект�
 только доверенную локальную сборку и её соседний файл `.zip.sha256`.
 
 ```powershell
-python scripts/check_portable.py dist/VintageVoice-0.3.0-windows-x64-portable.zip
+python scripts/check_portable.py dist/VintageVoice-0.3.1-windows-x64-portable.zip
 ```
 
 Сценарий проверяет SHA-256, состав ZIP и формат EXE. Он распаковывает
